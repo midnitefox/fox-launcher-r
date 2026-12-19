@@ -1,0 +1,454 @@
+import { LineEdit, ListView, ScrollView } from "std-widgets.slint";
+import "../art/archivo.ttf";
+import "../art/archivo-semibold.ttf";
+export struct Item { id: string, title: string, sub: string, value: string, kind: string }
+component Label inherits Text {
+    font-weight: 400; font-size: 13px; color: #f4f4f5; vertical-alignment: center; overflow: elide;
+}
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> solid;
+    in property <bool> bare;
+    in property <bool> switch-hit;
+    in property <bool> field;
+    in property <bool> badge;
+    in property <bool> active;
+    in property <bool> locked;
+    in property <string> hint;
+    callback hit();
+    height: 32px; border-radius: 8px;
+    border-width: (bare && !active && !focus.has-focus) || solid ? 0px : 1px;
+    border-color: focus.has-focus ? #fff : #404045;
+    background: switch-hit ? transparent : solid ? (touch.has-hover ? white : #e4e4e7) : touch.pressed ? #39393e : touch.has-hover ? #313136 : bare && !active ? transparent : #242428;
+    opacity: locked ? 0.52 : 1;
+    accessible-role: button; accessible-label: text == "" ? hint : text;
+    accessible-action-default => { if (!locked) { root.hit(); } }
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: !root.locked;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { root.hit(); return accept; }
+            return reject;
+        }
+    }
+    HorizontalLayout {
+        padding-left: root.field ? 11px : 4px; padding-right: root.field ? 10px : 4px; spacing: root.field ? 6px : root.icon.width > 0 ? 5px : 0px;
+        if !root.field : Rectangle {}
+        if root.badge : Rectangle {
+            width: 17px;
+            Rectangle { width: 17px; height: 17px; border-radius: 9px;
+            background: root.text == "Verified" ? #63d696 : #f5c85a;
+            Image { width: 11px; height: 11px; source: root.text == "Verified" ? @image-url("../art/check.svg") : @image-url("../art/notice.svg"); } }
+        }
+        if root.icon.width > 0 : Image { source: root.icon; width: 15px; colorize: root.solid ? #111114 : #d5d5dc; image-fit: contain; }
+        if root.text != "" : Label { text: root.text; font-weight: root.solid || root.active ? 600 : 400; color: root.solid ? #101014 : #f3f3f6; horizontal-stretch: root.field ? 1 : 0; }
+        if root.field : Image { source: @image-url("../art/down.svg"); width: 13px; colorize: #bdbdc6; }
+        if !root.field : Rectangle {}
+    }
+    touch := TouchArea { enabled: !root.locked; mouse-cursor: pointer; clicked => {root.hit();} }
+}
+component Card inherits Rectangle {
+    border-radius: 16px; background: #19191c; border-color: #313136; border-width: 1px;
+}
+component Segment inherits Rectangle {
+    in property <[string]> names;
+    in property <string> current;
+    callback select(string);
+    height: 32px; border-radius: 8px; background: #242428; border-color: #414146; border-width: 1px;
+    HorizontalLayout {
+        padding: 3px; spacing: 2px;
+        for n in root.names : Action {
+            height: 26px; width: (root.width - 6px - (root.names.length - 1)*2px)/root.names.length;
+            border-radius: 5px; bare: true; text: n; solid: root.current == n; hit => { root.select(n); }
+        }
+    }
+}
+export component Fox inherits Window {
+    title: "Fox Launcher R"; icon: @image-url("../art/fox.svg");
+    no-frame: true; resize-border-width: 6px;
+    min-width: 850px; min-height: 604px; preferred-width: 1440px; preferred-height: 876px;
+    background: #0a0a0c; default-font-family: "Archivo"; default-font-size: 13px;
+    in-out property <int> page;
+    in-out property <int> section;
+    in property <[Item]> rows;
+    in property <[Item]> quick;
+    in property <[string]> summary;
+    in property <string> folder;
+    in property <string> gpu;
+    in property <string> runtime;
+    in property <string> status: "";
+    in property <image> cover;
+    out property <float> art-width: min(root.room - min(450px,max(349px,root.room * 0.38)) - 14px, (root.height - 347px) * 16 / 9) / 1px;
+    in property <string> log;
+    in property <bool> busy;
+    in property <bool> preparing;
+    in property <float> progress;
+    in-out property <string> search;
+    in-out property <string> dialog;
+    in property <string> help;
+    in property <[string]> choices;
+    in-out property <string> entry;
+    in property <bool> editing;
+    in property <bool> cancel-only;
+    in property <string> selected;
+    in property <bool> setting-up;
+    in property <bool> setup-recover;
+    in property <bool> setup-edit;
+    in property <bool> configured;
+    in property <bool> launchable;
+    in property <bool> needs-runtime;
+    in property <bool> folder-ok;
+    in property <bool> title-ok;
+    in property <bool> setup-complete;
+    in property <bool> has-saves;
+    in property <string> save-label;
+    in property <string> profile-id;
+    in property <string> current-profile;
+    in property <bool> profile-active;
+    in property <bool> can-open;
+    in-out property <bool> history-view;
+    in property <[Item]> profile-rows;
+    in property <[Item]> slot-rows;
+    in property <[Item]> backup-rows;
+    in property <string> setup-folder;
+    in property <string> setup-file;
+    in property <string> setup-error;
+    in property <string> setup-notice;
+    in property <bool> can-undo;
+    in property <bool> mod-ready;
+    in property <string> review-title;
+    in property <string> review-body;
+    in property <string> review-note;
+    in property <string> review-button;
+    in property <string> review-key;
+    callback action(string,string);
+    callback navigate(int,int);
+    callback filter(string);
+    property <[string]> pages: ["Play","PC Setup","Settings","Mods","Runtimes","Console","Saves"];
+    property <[image]> icons: [@image-url("../art/play.svg"),@image-url("../art/shield.svg"),@image-url("../art/sliders.svg"),@image-url("../art/mods.svg"),@image-url("../art/layers.svg"),@image-url("../art/terminal.svg"),@image-url("../art/folder.svg")];
+    property <[string]> groups: ["Graphics","Upscaling & Frame Gen","Controls","Game & Paths","Advanced"];
+    property <length> gap: self.width < 930px ? 12px : 18px;
+    property <length> room: self.width - 2 * root.gap;
+    Rectangle {
+        x: 0; y: 0; width: parent.width; height: 56px;
+        Image { x: root.gap; y: 14px; width: 30px; height: 30px; source: @image-url("../art/fox.svg"); }
+        Label { x: root.gap + 40px; width: 155px; text: "Fox Launcher R"; font-size: 18px; font-weight: 700; }
+    }
+    HorizontalLayout {
+        x: root.width - self.width - 12px; y: 13px; height: 32px;
+        width: root.setting-up ? 111px : root.width < 1000px ? 630px : 770px; spacing: 3px;
+        for i in (root.setting-up ? [] : [0,6,1,2,3,4,5]) : Action {
+            text: root.pages[i]; active: root.page == i; bare: true; icon: root.width < 1000px ? @image-url("") : root.icons[i];
+            width: root.width < 1000px ? [54px,80px,72px,55px,88px,81px,63px][i] : [72px,100px,94px,77px,99px,94px,80px][i];
+            hit => { root.navigate(i, 0); }
+        }
+        if !root.setting-up : Rectangle { width: 1px; height: 19px; background: #343439; }
+        for ico[i] in [@image-url("../art/min.svg"), @image-url("../art/max.svg"), @image-url("../art/close.svg")] : Action {
+            icon: ico; bare: true; hint: ["Minimize","Maximize","Close"][i]; width: 35px;
+            hit => {root.action(["min","max","close"][i], "");}
+        }
+    }
+    if !root.setting-up && root.page == 0 : Rectangle {
+        x: root.gap; y: 58px; width: root.room; height: root.height - 118px;
+        property <length> side: min(450px,max(349px, self.width * 0.38));
+        image-card := Card {
+            x: 0; y: 0; width: parent.width - parent.side - 12px; height: parent.height - 171px;
+            clip: true;
+            Rectangle {
+                x: 14px; y: 13px; height: 32px; width: parent.width - 144px; border-width: 1px; border-radius: 8px; border-color: #404045; background: #232327;
+                Image { x: 10px; width: 15px; source: @image-url("../art/folder.svg"); colorize: #d4d4d9; }
+                Label { x: 34px; width: parent.width - 43px; text: root.folder == "" ? "Choose the game folder" : root.folder; }
+            }
+            Action { x: parent.width - 118px; y: 13px; width: 104px; text: "Game setup"; hit => {root.action("gameDir","");} }
+            Rectangle { x: 1px; y: 57px; height: parent.height - 58px; width: parent.width - 2px; background: #1a0026; }
+            Image { x: 1px; y: 57px; width: parent.width - 2px; height: parent.height - 58px; source: root.cover.width > 0 ? root.cover : @image-url("../art/fox.svg"); image-fit: contain; }
+        }
+        Card {
+            x: image-card.width + 12px; y: 0; width: parent.side; height: image-card.height;
+            Label { x: 15px; y: 15px; height: 22px; font-size: 15px; font-weight: 700; text: "Launch options"; }
+            Rectangle {
+                x: 15px; width: parent.width - 30px; y: 49px; height: 32px;
+                Label { x: 0; width: 113px; text: "Save profile"; font-weight: 600; }
+                Action { x: 115px; width: parent.width - 115px; text: root.save-label; field: true; locked: root.busy; hit => {root.action("collection","");} }
+            }
+            for title[i] in ["Console profile","Resolution","Window mode","FPS cap"] : Rectangle {
+                x: 15px; width: parent.width - 30px;
+                y: 49px + min(92px,(parent.height - 141px) / 4) * (i + 1); height: 32px;
+                Label { x: 0; width: 113px; text: title; font-weight: 600; }
+                if i == 1 || (i == 2 && parent.width < 390px) : Action { x: 115px; width: parent.width - 115px; field: true; text: root.summary[i]; hit => {root.action(i == 1 ? "resolution" : "display_mode","");} }
+                if i != 1 && (i != 2 || parent.width >= 390px) : Segment {
+                    x: 115px; width: parent.width - 115px;
+                    names: i == 0 ? ["Series X","Series S"] : i == 2 ? ["Auto","Borderless","Windowed"] : ["Auto","20","30","40","60"];
+                    current: root.summary[i]; select(x) => {root.action(["console","resolution","display_mode","frame_rate"][i],x);}
+                }
+            }
+            Rectangle { y: parent.height - 47px; height: 1px; background: #343438; }
+            HorizontalLayout {
+                x: 15px; y: parent.height - 40px; width: parent.width - 30px; height: 32px;
+                Image { width: 15px; source: @image-url("../art/shield.svg"); colorize: #cacacf; }
+                Label { text: "  Game saves"; }
+                Action { width: 73px; bare: true; locked: !root.has-saves; text: "Back up"; hit => {root.action("backup","");} }
+                Action { width: 86px; bare: true; locked: !root.has-saves; text: "Open"; icon: @image-url("../art/folder.svg"); hit => {root.action("saves","");} }
+            }
+        }
+        Card {
+            y: parent.height - 159px; height: 117px;
+            Label { x: 15px; y: 12px; height: 25px; text: "Graphics"; font-size: 15px; font-weight: 650; }
+            Action { x: parent.width - 127px; y: 9px; width: 112px; height: 27px; text: "All settings  →"; hit => {root.navigate(2,0);} }
+            for field[i] in root.quick : Rectangle {
+                width: (parent.width - 66px) / 4;
+                x: 15px + i * (self.width + 12px); y: 43px; height: 58px;
+                Label { x: 0; y: 0; height: 19px; text: field.title; font-weight: 600; }
+                Action { y: 25px; field: true; text: field.value; hit => {root.action(field.id,"");} }
+            }
+        }
+        Label { x: 0; y: parent.height - 38px; height: 33px; width: parent.width * 0.64; text: root.gpu; color: #c3c3cc; }
+        Action { x: parent.width - 213px; y: parent.height - 38px; width: 213px; text: root.runtime; bare: true; hit => {root.navigate(4,0);} }
+    }
+    if !root.setting-up && root.page == 6 : Rectangle {
+        y: 65px; height: parent.height - 143px; width: min(1040px, root.room);
+        property <length> left: min(270px, parent.width * 0.28);
+        Label { x: 0; y: 0; height: 27px; width: parent.width - 360px; text: "Saved games"; font-size: 22px; font-weight: 650; }
+        Label { x: 0; y: 30px; height: 22px; width: parent.width - 340px; text: "Fox selects the profile. The game handles individual slots."; color: #bdbdc8; }
+        HorizontalLayout {
+            x: parent.width - 330px; width: 330px; y: 9px; height: 32px; spacing: 7px;
+            Action { width: 78px; bare: true; text: "Refresh"; locked: root.busy; hit => {root.action("save-refresh","");} }
+            Action { width: 118px; text: "Import saves"; icon: @image-url("../art/folder.svg"); locked: root.busy; hit => {root.action("save-import","");} }
+            Action { width: 120px; text: "New profile"; locked: root.busy; hit => {root.action("save-new","");} }
+        }
+        Card {
+            x: 0; width: parent.left; y: 71px; height: parent.height - self.y;
+            Label { x: 17px; y: 11px; width: parent.width - 34px; height: 30px; text: "Profiles"; font-size: 16px; font-weight: 600; }
+            ListView {
+                x: 8px; y: 49px; width: parent.width - 11px; height: parent.height - self.y - 10px;
+                for p in root.profile-rows : Rectangle {
+                    height: 60px;
+                    Action { x: 0; y: 0; width: parent.width - 11px; height: 56px; hint: p.title + ", " + p.value + " " + p.kind;
+                        active: root.profile-id == p.id; bare: true; locked: root.busy; hit => {root.action("save-select",p.id);} }
+                    Label { x: 11px; y: 7px; height: 22px; width: parent.width - 32px; text: p.title; font-size: 14px; font-weight: 600; }
+                    Label { x: 11px; y: 29px; height: 19px; width: parent.width - 80px; text: p.value; color: #bfbfc9; font-size: 12px; }
+                    if p.kind != "" : Label { x: parent.width - 68px; y: 29px; height: 19px; width: 46px; horizontal-alignment: right; text: p.kind; color: #8ce0b0; font-weight: 600; font-size: 12px; }
+                }
+            }
+        }
+        Rectangle {
+            x: parent.left + 24px; width: parent.width - self.x; y: 71px; height: parent.height - self.y;
+            Label { x: 0; y: 0; height: 34px; width: parent.width - 282px; text: root.current-profile; font-size: 19px; font-weight: 650; }
+            HorizontalLayout {
+                x: parent.width - 275px; width: 275px; height: 32px; y: 1px; spacing: 6px;
+                Action { width: 72px; text: "Rename"; bare: true; locked: root.busy; hit => {root.action("save-rename","");} }
+                Action { width: 108px; text: "Open folder"; icon: @image-url("../art/folder.svg"); locked: root.busy || !root.can-open; hit => {root.action("save-open","");} }
+                Action { width: 83px; text: "Back up"; locked: root.busy || root.slot-rows.length == 0; hit => {root.action("save-backup","");} }
+            }
+            HorizontalLayout {
+                x: 0; y: 48px; width: 243px; height: 34px; spacing: 4px;
+                for name[i] in ["Story saves","Backups"] : Rectangle {
+                    property <bool> selected: root.history-view == (i == 1);
+                    Action { y: 0; width: parent.width; text: name + "  (" + (i == 0 ? root.slot-rows.length : root.backup-rows.length) + ")"; bare: true; locked: root.busy; hit => {root.history-view = i == 1;} }
+                    if self.selected : Rectangle { x: 9px; y: 33px; width: parent.width - 18px; height: 2px; background: #ececf0; }
+                }
+            }
+            if root.history-view : Action { x: parent.width - 160px; width: 160px; y: 48px; text: "Restore from folder…"; bare: true; locked: root.busy; hit => {root.action("save-browse","");} }
+            if (root.history-view ? root.backup-rows.length : root.slot-rows.length) > 0 : ListView {
+                x: 0; y: 96px; height: parent.height - self.y; width: parent.width;
+                for entry in (root.history-view ? root.backup-rows : root.slot-rows) : Rectangle {
+                    height: 60px;
+                    Rectangle {
+                        x: 0; width: parent.width - 16px; y: 0; height: 60px;
+                        Rectangle { y: parent.height - 1px; height: 1px; background: #28282d; }
+                        Label { x: 10px; y: 8px; height: 22px; width: parent.width - 180px; text: entry.title; font-size: 14px; font-weight: 600; }
+                        Label { x: 10px; y: 30px; height: 21px; width: parent.width - 180px; text: entry.sub; color: #bfbfc9; font-size: 12px; }
+                        if !root.history-view : Label { x: parent.width - 111px; width: 110px; text: entry.kind; horizontal-alignment: right; color: #d8d8df; }
+                        if root.history-view : Action { x: parent.width - 155px; width: 63px; text: "Open"; bare: true; locked: root.busy; hit => {root.action("save-location",entry.id);} }
+                        if root.history-view : Action { x: parent.width - 85px; width: 85px; text: "Restore…"; locked: root.busy; hit => {root.action("save-restore",entry.id);} }
+                    }
+                }
+            }
+            if (root.history-view ? root.backup-rows.length : root.slot-rows.length) == 0 : Rectangle {
+                x: 9px; y: 119px; width: parent.width - 18px; height: 99px;
+                Label { y: 0; height: 25px; font-size: 15px; font-weight: 600; text: root.history-view ? "No backups here yet" : "No story saves found"; }
+                Label { y: 28px; height: 46px; vertical-alignment: top; wrap: word-wrap; color: #bfbfc9; text: root.history-view ? "Use Back up to keep a copy here, or restore from an existing folder." : "New saves appear here after you play. To bring progress into this profile, choose Backups and restore from a folder."; }
+            }
+        }
+    }
+    if !root.setting-up && root.page == 6 : Rectangle {
+        width: min(1040px, root.room); height: 60px; y: parent.height - self.height;
+        Label { x: 0; width: parent.width - 263px; wrap: word-wrap; text: root.status != "" ? root.status : root.profile-active ? "Active for the next launch" : "Viewing this profile. Your active profile is unchanged."; color: #ccccd5; }
+        Action { x: parent.width - (root.profile-active ? 113px : 242px); width: 113px; text: "Back to Play"; bare: !root.profile-active; solid: root.profile-active; locked: root.busy; hit => {root.navigate(0,0);} }
+        if !root.profile-active : Action { x: parent.width - 124px; width: 124px; text: "Use profile"; solid: true; locked: root.busy; hit => {root.action("save-use","");} }
+    }
+    if !root.setting-up && root.page > 0 && root.page < 6 : Rectangle {
+        width: root.page == 5 ? root.room : min(1040px,root.room);
+        x: (root.width - self.width) / 2; y: 58px; height: root.height - 126px;
+        Label { x: 0; y: 0; height: 26px; width: parent.width - 260px; text: root.pages[root.page]; font-size: 21px; font-weight: 650; }
+        Label { x: 0; y: 29px; height: 21px; width: parent.width - (root.page == 3 ? (root.width < 1000px ? 385px : 466px) + (root.can-undo ? 115px : 0px) : 265px); color: #c5c5cf;
+            text: ["","Hardware, storage and game files","Saves automatically. Restart the game to apply changes.",root.mod-ready ? "Changes apply on the next launch." : "Connect an installation to manage mods.","Optional libraries and installed components","Game output and recent diagnostics"][root.page]; }
+        if root.page == 2 : LineEdit {
+            x: parent.width - 262px; y: 9px; width: 242px; height: 34px;
+            placeholder-text: "Search settings"; text <=> root.search; edited(q) => {root.filter(q);}
+        }
+        if root.page == 3 && root.mod-ready : HorizontalLayout {
+            x: parent.width - self.width - 20px; y: 8px; height: 34px; spacing: 8px;
+            width: (root.width < 1000px ? 355px : 434px) + (root.can-undo ? 115px : 0px);
+            LineEdit { placeholder-text: "Find mods"; text <=> root.search; edited(q) => {root.filter(q);} }
+            if root.can-undo : Action { width: 107px; bare: true; locked: root.busy; text: "Undo install"; hit => {root.action("import-mod:undo","");} }
+            Action { width: 83px; locked: root.busy; text: "Refresh"; hit => {root.action("refresh","");} }
+            Action { width: 112px; solid: true; locked: root.busy; text: "Install mod…"; hit => {root.action("import-mod:start","");} }
+        }
+        if root.page != 2 && root.page != 3 : Action {
+            x: parent.width - (root.page == 5 ? 112px : 132px); y: 9px; width: 112px; text: root.page == 5 ? "Open logs" : "Refresh";
+            hit => {root.action(root.page == 5 ? "logs" : "refresh","");}
+        }
+        if root.page == 2 : Rectangle {
+            y: 62px; height: 41px;
+            HorizontalLayout { x: 0; width: 581px; spacing: 6px;
+                for title[i] in root.groups : Rectangle {
+                    width: [88px,171px,88px,121px,89px][i];
+                    Action { text: title; bare: true; hit => {root.navigate(2,i);} }
+                    if root.section == i : Rectangle { height: 2px; x: 8px; width: parent.width - 16px; y: 37px; background: #fafafa; }
+                }
+            }
+            Action { x: parent.width - 118px; width: 98px; text: "Reset tab"; bare: true; hit => {root.action("reset","");} }
+        }
+        if root.page != 5 : ListView {
+            y: root.page == 2 ? 105px : 64px; height: parent.height - self.y; width: parent.width;
+            for item[i] in root.rows : Rectangle {
+                property <bool> first: i == 0 || root.rows[i - 1].kind == "heading";
+                property <bool> last: i + 1 == root.rows.length || root.rows[i + 1].kind == "heading";
+                height: item.kind == "heading" ? (i == 0 ? 34px : 49px) : item.sub == "" ? 43px : max(51px, 34px + measure.preferred-height);
+                measure := Text { visible: false; text: item.sub; wrap: word-wrap; width: parent.width - 334px; font-size: 12.5px; }
+                if item.kind == "heading" : Label { x: 2px; width: parent.width - 23px; text: item.title; y: parent.height - 32px; height: 25px; color: #f6f6f8; font-size: 16px; font-weight: 650; }
+                if item.kind != "heading" : Rectangle {
+                    x: 0; width: parent.width - 20px;
+                    border-top-left-radius: parent.first ? 10px : 0px;
+                    border-top-right-radius: self.border-top-left-radius;
+                    border-bottom-left-radius: parent.last ? 10px : 0px;
+                    border-bottom-right-radius: self.border-bottom-left-radius;
+                    background: over.has-hover ? #26262c : #161619;
+                    if !parent.last : Rectangle { x: 14px; width: parent.width - 28px; y: parent.height - 1px; height: 1px; background: #323237; }
+                    over := TouchArea {
+                        x: 0; width: parent.width;
+                        Rectangle {
+                            x: 14px; width: parent.width - 28px;
+                            Label { x: 0; y: item.sub == "" ? 0px : 7px; height: item.sub == "" ? parent.height : 19px; width: parent.width - 286px; text: item.title; font-weight: 650; font-size: 14px; }
+                            if item.sub != "" : Label { x: 0; y: 26px; height: parent.height - 33px; width: parent.width - 286px; color: #b6b6c1; text: item.sub; wrap: word-wrap; font-size: 12.5px; }
+                            if item.kind == "info" : Label { width: 266px; x: parent.width - self.width; horizontal-alignment: right; text: item.value; }
+                            if item.kind == "switch" : Rectangle {
+                                x: parent.width - 44px; width: 44px; height: 25px; border-radius: 14px; background: item.value == "On" ? #e4e4e7 : #343439;
+                                Rectangle { x: item.value == "On" ? 23px : 4px; width: 17px; height: 17px; border-radius: 9px; background: item.value == "On" ? #131316 : #acacb4; }
+                                Action { height: 31px; switch-hit: true; bare: true; hint: item.title + " " + item.value; hit => {root.action(item.id,"");} }
+                            }
+                            if item.kind != "heading" && item.kind != "switch" && item.kind != "info" : Action {
+                                x: parent.width - self.width; width: item.kind == "button" ? 171px : 262px;
+                                badge: root.page == 4 && item.kind == "pick"; field: item.kind == "pick"; text: item.value; hit => {root.action(item.id,"");}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.page == 5 : Rectangle {
+            y: 65px; height: parent.height - 66px; background: #151518; border-radius: 10px;
+            ScrollView { x: 12px; y: 12px; width: parent.width - 24px; height: parent.height - 24px;
+                Text { text: root.log; font-family: "Consolas"; color: #dddddf; font-size: 12px; wrap: word-wrap; width: root.room - 54px; }
+            }
+        }
+    }
+    if !root.setting-up : Rectangle { x: root.gap; width: root.room; y: parent.height - 60px; height: 1px; background: #353539;
+        if root.progress > 0 : Rectangle { x: 0; background: #e4e4e7; width: parent.width * root.progress; }
+    }
+    if !root.setting-up && root.page != 6 : Rectangle {
+        x: root.gap; width: root.room; height: 60px; y: parent.height - 60px;
+        if !root.launchable && !root.busy : Label { x: 0; width: parent.width - 210px; wrap: word-wrap; text: !root.configured ? "Select the game folder and executable to play." : root.setup-notice; }
+        if !root.launchable && !root.busy : Action {
+            width: 180px; height: 36px; x: parent.width - self.width; solid: true;
+            text: !root.configured ? "Set up game" : root.needs-runtime && root.page != 4 ? "Open runtimes" : "Check again";
+            hit => {root.action(root.configured ? "setup-recheck" : "setup-open","");}
+        }
+        if root.launchable || root.busy : Label { x: 0; text: root.status; width: parent.width - 308px; wrap: word-wrap; }
+        if root.launchable || root.busy : Action { x: parent.width - 286px; width: 171px; height: 37px; text: root.preparing ? "Cancel preparation" : "Prepare Shaders"; icon: @image-url("../art/box.svg"); locked: root.busy && !root.preparing; hit => {root.action("prepare","");} }
+        if root.launchable || root.busy : Action { x: parent.width - 104px; width: 104px; height: 37px; icon: @image-url("../art/play.svg"); text: root.busy ? "Busy" : "Play"; solid: true; locked: root.busy; hit => {root.action("play","");} }
+    }
+    if root.setting-up : Rectangle {
+        width: min(736px,root.width - 72px); height: min(root.height - 70px,490px);
+        y: 55px + (root.height - 65px - self.height) / 2;
+        Label { y: 0; height: 40px; font-size: 29px; font-weight: 700; text: root.setup-edit ? "Game locations" : "Set up Fox Launcher R"; }
+        Label { y: 43px; height: 24px; font-size: 14px; color: #c3c3cd; text: "Choose the folder once. Fox looks for the game executable inside it."; }
+        for name[i] in ["Game folder","Game executable"] : Card {
+            y: 87px + i * 130px; height: 118px; border-radius: 12px;
+            property <bool> valid: i == 0 ? root.folder-ok : root.title-ok;
+            property <string> path: i == 0 ? root.setup-folder : root.setup-file;
+            Rectangle {
+                x: 18px; y: 17px; width: 25px; height: 25px; border-radius: 13px;
+                background: parent.valid ? #65d69a : #333339;
+                if parent.valid : Image { source: @image-url("../art/check.svg"); width: 15px; height: 15px; }
+                if !parent.valid : Label {text: i+1; font-weight: 650; horizontal-alignment: center;}
+            }
+            Label { x: 55px; y: 16px; height: 26px; font-size: 16px; font-weight: 650; text: name; }
+            Label { x: 55px; y: 44px; width: parent.width - 225px; height: 24px; color: #c6c6d0; text: i==0 ? "Usually named Game. Look for appdata0.rpf and the data folder." : "Select game_scarlett_master.exe in the same folder."; }
+            Label { x: 55px; y: 69px; width: parent.width - 225px; height: 39px; font-size: 13px; wrap: word-wrap;
+                color: parent.path == "" ? #a6a6b0 : #ececf0; text: parent.path != "" ? parent.path : i == 0 ? "No folder selected" : "No file selected"; }
+            Action {
+                x: parent.width - 152px; width: 132px; height: 36px;
+                solid: !parent.valid && (i==0 || root.folder-ok);
+                text: i==0 ? (parent.valid ? "Change folder" : "Choose folder") : (parent.valid ? "Change file" : "Choose file");
+                hit => {root.action(i==0 ? "setup-folder" : "setup-file","");}
+            }
+        }
+        if root.setup-recover : Action { x: parent.width - 154px; y: 350px; width: 154px; height: 32px; text: "Use detected file"; hit => { root.action("setup-recover",""); } }
+        Label { x: 0; width: parent.width - (root.setup-recover ? 172px : 0px); horizontal-alignment: root.setup-recover ? left : center; y: 346px; height: 38px; wrap: word-wrap; font-size: 13px;
+            text: root.setup-error != "" ? root.setup-error : root.setup-complete ? "The executable and game files are in the same folder." : "You can also choose the executable first. Fox will fill in its folder.";
+            color: root.setup-error != "" ? #ffaf9b : #c6c6d0; }
+        Label { x: 0; width: parent.width; horizontal-alignment: center; y: 384px; height: 40px; wrap: word-wrap; text: root.setup-notice; color: #f0cc81; }
+        Action { y: parent.height - 50px; width: 107px; x: 0; height: 38px; bare: true; text: root.setup-edit ? "Cancel" : "Set up later"; hit => {root.action("setup-later","");} }
+        Action { y: parent.height - 50px; width: 171px; x: parent.width - self.width; height: 38px; solid: true; locked: !root.setup-complete;
+            text: root.needs-runtime ? "Save & view runtimes" : root.setup-edit ? "Save changes" : "Save and continue";
+            hit => {root.action("setup-save","");} }
+    }
+    if root.dialog != "" : Rectangle {
+        background: #000000a8;
+        TouchArea {clicked => {root.dialog = "";}}
+        Card {
+            width: 550px; height: min(root.height - 66px, (root.help == "" ? 104px : 166px) + (root.editing ? 68px : min(10,root.choices.length)*37px));
+            background: #1c1c20; border-color: #414147;
+            TouchArea {}
+            Label { x: 19px; width: parent.width - 72px; height: 31px; y: 13px; text: root.dialog; font-size: 17px; font-weight: 650; }
+            Action { x: parent.width - 49px; y: 12px; width: 34px; icon: @image-url("../art/close.svg"); bare: true; hint: "Close"; hit => {root.dialog = "";} }
+            if root.help != "" : Label { x: 20px; y: 46px; width: parent.width - 40px; height: 62px; wrap: word-wrap; text: root.help; color: #d5d5db; }
+            if root.editing : LineEdit { x: 20px; width: parent.width - 40px; height: 36px; y: parent.height - 109px; text <=> root.entry; accepted(v) => {root.action("enter",v);} }
+            if !root.editing : ListView { x: 14px; width: parent.width - 28px; y: root.help == "" ? 47px : 109px; height: parent.height - self.y - 54px;
+                for title[i] in root.choices : Rectangle { height: 37px;
+                    Action { x: 4px; width: parent.width - 18px; text: title; active: root.selected == title; bare: true; hit => {root.action("choose",i);} }
+                }
+            }
+            HorizontalLayout { alignment: end; spacing: 8px; width: parent.width - 18px; y: parent.height - 47px; height: 32px;
+                Action { width: 86px; text: root.cancel-only ? "Close" : "Cancel"; bare: true; hit => {root.dialog = "";} }
+                if root.editing : Action { width: 86px; text: "Save"; solid: true; hit => {root.action("enter", root.entry);} }
+            }
+        }
+    }
+    if root.review-title != "" : Rectangle {
+        background: #000000ab;
+        TouchArea { clicked => {root.action("dismiss-review","");} }
+        Card {
+            width: min(590px,root.width - 60px);
+            height: min(root.height - 76px, max(247px, contents.preferred-height + (root.review-note == "" ? 141px : 212px)));
+            background: #1b1b1f; border-color: #414148;
+            TouchArea {}
+            Label { x: 22px; y: 17px; height: 28px; width: parent.width - 85px; text: root.review-title; font-size: 19px; font-weight: 650; }
+            Action { x: parent.width - 51px; y: 14px; width: 34px; icon: @image-url("../art/close.svg"); bare: true; hint: "Close"; hit => {root.action("dismiss-review","");} }
+            ScrollView {
+                x: 22px; y: 60px; width: parent.width - 44px;
+                height: parent.height - self.y - (root.review-note == "" ? 67px : 140px);
+                contents := Text { width: parent.width - 18px; text: root.review-body; color: #e2e2e7; font-size: 14px; wrap: word-wrap; }
+            }
+            if root.review-note != "" : Label { x: 22px; y: parent.height - 136px; height: 70px; width: parent.width - 44px; color: #c4c4ce; wrap: word-wrap; text: root.review-note; }
+            HorizontalLayout {
+                x: 20px; y: parent.height - 53px; width: parent.width - 40px; height: 34px; spacing: 10px; alignment: end;
+                Action { width: 88px; text: root.review-button == "" ? "Close" : "Cancel"; bare: true; hit => { root.action("dismiss-review",""); } }
+                if root.review-button != "" : Action { width: 152px; text: root.review-button; solid: true; hit => {root.action(root.review-key,"");} }
+            }
+        }
+    }
+}

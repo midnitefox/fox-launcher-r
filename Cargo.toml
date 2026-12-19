@@ -1,0 +1,56 @@
+[package]
+name="fox-launcher-r"
+version="1.0.0"
+edition="2024"
+publish=false
+license="GPL-3.0-only"
+repository="https://github.com/midnitefox/fox-launcher-r"
+description="Windows desktop launcher for profiles, graphics settings, local mods and save backups"
+
+[profile.release]
+opt-level=1
+debug=0
+strip="debuginfo"
+
+[profile.release.package.fox-launcher-r]
+opt-level=2
+
+[profile.release.package.i-slint-renderer-software]
+opt-level=2
+
+[profile.dev]
+debug=0
+incremental=true
+
+[build-dependencies]
+slint-build="=1.19.1"
+
+[dependencies]
+raw-window-handle = "0.6.2"
+chrono={version="0.4.46", default-features=false, features=["clock"]}
+image={version="0.25.10", default-features=false, features=["png"]}
+rfd={version="0.15",default-features=false}
+png="0.18"
+slint = {version="=1.19.1", default-features=false, features=["std","backend-winit","renderer-software","compat-1-2","raw-window-handle-06"]}
+anyhow = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+
+tempfile = "3"
+zip = { version = "4", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging","Win32_UI_Controls_Dialogs","Win32_System_Threading","Win32_Graphics_Gdi", "Win32_System_SystemInformation", "Wdk_System_SystemServices"] }
+
+
+[profile.dev.package.i-slint-renderer-software]
+opt-level=2
+
+[profile.dev.package.png]
+opt-level=2
+
+[profile.dev.package.image]
+opt-level=2
