@@ -399,6 +399,9 @@ fn status(root: &Path, package: &Package) -> Status {
     }
 }
 
+pub fn agility_ready(root:&Path)->bool {
+    lookup("agility").is_ok_and(|p|status(root,p).status==State::Verified)
+}
 pub fn list(root: Option<&Path>) -> Vec<Status> {
     PACKAGES
         .iter()
@@ -606,7 +609,7 @@ pub fn install(app: &Channel, root: &Path, id: Option<&str>) -> Result<()> {
         .https_only(true)
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(900))
-        .user_agent("LARP Launcher/0.1")
+        .user_agent("Fox-Launcher-R/1.1")
         .build()?;
     if let Some(id) = id {
         let package = lookup(id)?;

@@ -17,7 +17,7 @@ From the root of a clean checkout, close the game and run these commands in sequ
 .\Build.ps1 -Tests
 ```
 
-The script compiles the Windows icon and application manifest before running Cargo. It reuses unchanged Windows resources and runs tests serially. The default uses one build job. To compile dependencies in parallel on a machine with spare capacity, run `.\Build.ps1 -Jobs 4`. The same option works with `-Tests`. Find the resulting executable at `target\release\fox-launcher-r.exe`. Keep it in a separate writable folder for manual checks. The application locates its files relative to its executable.
+The script compiles the Windows icon and application manifest before running Cargo. It reuses unchanged Windows resources and runs tests serially. The default uses one build job. To compile dependencies in parallel on a machine with spare capacity, run `.\Build.ps1 -Jobs 4`. The same option works with `-Tests`. Find the resulting executable at `target\x86_64-pc-windows-msvc\release\fox-launcher-r.exe`. Keep it in a separate writable folder for manual checks. The application locates its files relative to its executable.
 
 The UI test renders screenshots under `target\previews` from a temporary profile with sample data. No game, private installation, artwork or mods are required for the test suite. Use disposable folders for manual import and restore checks.
 

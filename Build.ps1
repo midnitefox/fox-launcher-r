@@ -9,7 +9,7 @@ $remaps=foreach ($path in @($env:USERPROFILE,$PSScriptRoot)) {
         "--remap-path-prefix=$($path.Replace('\','/'))=/build"
     }
 }
-$env:CARGO_ENCODED_RUSTFLAGS=$remaps -join [char]31
+$env:CARGO_ENCODED_RUSTFLAGS=($remaps + @('-C','target-feature=+crt-static')) -join [char]31
 Push-Location $PSScriptRoot
 try{
     Push-Location art
@@ -26,9 +26,9 @@ try{
         }
     }finally{Pop-Location}
     if($Tests){
-        & cargo.exe test --locked --release -j $Jobs -- --test-threads=1
+        & cargo.exe test --target x86_64-pc-windows-msvc --locked --release -j $Jobs -- --test-threads=1
     }else{
-        & cargo.exe build --locked --release -j $Jobs
+        & cargo.exe build --target x86_64-pc-windows-msvc --locked --release -j $Jobs
     }
     if($LASTEXITCODE){throw "Build or tests failed"}
 }finally{Pop-Location;$env:CARGO_ENCODED_RUSTFLAGS=$previousFlags}

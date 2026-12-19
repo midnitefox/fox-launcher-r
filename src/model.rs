@@ -567,6 +567,37 @@ fn mod_row(id: &str, file: &str, detail: &str, enabled: bool, conflict: bool) ->
     r
 }
 
+fn menu_hint(dir: &Path) -> String {
+    let file = dir.join("vise-menu-settings.json");
+    let defaults = "Default: Insert or RB / R1 + D-pad Left. Use after loading into story mode.";
+    if !file.exists() {
+        return defaults.into();
+    }
+    let saved = fs::symlink_metadata(&file)
+        .ok()
+        .filter(|m| m.is_file() && !save_import::save_layout::linked(m) && m.len() <= 1024 * 1024)
+        .and_then(|_| fs::read(file).ok())
+        .and_then(|data| serde_json::from_slice::<Value>(&data).ok());
+    let Some(profile) = saved else {
+        return defaults.into();
+    };
+    let key = match profile.get("toggle_vk").and_then(Value::as_i64) {
+        Some(45) => "Insert",
+        Some(115) => "F4 / Insert",
+        Some(116) => "F5",
+        Some(36) => "Home",
+        Some(97) => "Numpad 1",
+        _ => return defaults.into(),
+    };
+    let combo = match profile.get("gamepad_combo").and_then(Value::as_i64) {
+        Some(0) => "RB / R1 + D-pad Left",
+        Some(1) => "RB / R1 + A / Cross",
+        Some(2) => "LB / L1 + D-pad Left",
+        Some(3) => "LB / L1 + D-pad Right",
+        _ => return format!("Saved key: {key}. See the in-game menu for controller settings."),
+    };
+    format!("Saved controls: {key} or {combo}. Use in story mode.")
+}
 pub fn mod_rows(cfg: &Config, root: &Path) -> Vec<Row> {
     let data = mods::list(cfg);
     if data.folders.iter().all(|f| !f.default) {
@@ -696,10 +727,14 @@ pub fn mod_rows(cfg: &Config, root: &Path) -> Vec<Row> {
                 rows.push(Row::heading("VISE scripts"))
             }
             for m in list {
+                let hint;
                 let note = if m.conflict {
                     "Resolve duplicate files"
                 } else if !v.enabled {
                     "VISE off"
+                } else if kind == "plugin" && m.name.eq_ignore_ascii_case("vise-menu.asi") {
+                    hint = menu_hint(&v.plugins_dir);
+                    &hint
                 } else if kind == "script" && !mods::install::luau_active(v) {
                     "Requires the VISE Luau plugin"
                 } else {
@@ -862,7 +897,14 @@ pub fn libraries(root: &Path) -> (String, Vec<Row>) {
             }),
         ));
     }
-    (format!("{count} runtimes verified"), rows)
+    (
+        if count == 1 {
+            "1 runtime verified".into()
+        } else {
+            format!("{count} runtimes verified")
+        },
+        rows,
+    )
 }
 pub fn setup(cfg: &Config, root: &Path, v: &Values) -> Vec<Row> {
     pcsetup::run_checks(

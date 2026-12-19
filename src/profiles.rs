@@ -40,10 +40,18 @@ fn valid_name(s: &str) -> bool {
             .any(|c| c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
 }
 pub fn check_name<'a>(profiles: &[Profile], except: &str, input: &'a str) -> Result<&'a str> {
-    let name = input.trim();
+    let name = input.trim_matches(|c: char| {
+        c.is_whitespace()
+            || matches!(c,'\u{feff}'|'\u{200b}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+    });
+    ensure!(!name.is_empty(), "Enter a profile name.");
+    ensure!(
+        name.chars().count() <= 36,
+        "Shorten the name to 36 characters or fewer."
+    );
     ensure!(
         valid_name(name),
-        "Use 1 to 36 characters for the profile name."
+        "Remove line breaks or hidden formatting from the name."
     );
     ensure!(
         !profiles
@@ -269,35 +277,184 @@ impl Profile {
     }
 }
 
-// Resolve only conventional paths beneath the chosen folder. Never search the disk.
-pub fn source(folder: &Path) -> Result<PathBuf> {
-    ensure!(plain_dir(folder), "Choose a regular folder without links.");
-
-    for parts in [
-        &["data", TITLE, "saves"][..],
-        &[TITLE, "saves"],
-        &["saves"],
-        &[],
-    ] {
-        if parts.is_empty()
-            && !folder
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.eq_ignore_ascii_case("saves") || n.starts_with("saves-backup-"))
+// Search only named local paths near this installation, the selected game,
+// and well-known application data folders. Never walk a drive or enumerate
+// a user's home. Never open old configurations as executable settings.
+#[derive(Clone, Debug)]
+pub struct Found {
+    pub path: PathBuf,
+    pub description: String,
+    pub latest: u64,
+}
+fn conventional(folder: &Path) -> Option<PathBuf> {
+    for parts in [&["data", TITLE, "saves"][..], &[TITLE, "saves"], &["saves"]] {
+        let mut path = folder.to_owned();
+        if parts.iter().all(|s| {
+            path.push(s);
+            plain_dir(&path)
+        }) && !slots::list(&path).is_empty()
         {
+            return Some(path);
+        }
+    }
+    None
+}
+fn configured_tree(dir: &Path) -> Option<PathBuf> {
+    let text = small(&dir.join(CONFIG), 1024 * 1024)?;
+    let json: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    let data = PathBuf::from(json.pointer("/paths/dataDir")?.as_str()?);
+    // Ignore network shares, device paths and relative or redirected folders.
+    if !matches!(data.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)))
+        || !data.is_absolute()
+        || data
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+        || !data.ancestors().all(plain_dir)
+        || !safe_dirs(&data)
+    {
+        return None;
+    }
+    let path = tree(&data);
+    (!slots::list(&path).is_empty()).then_some(path)
+}
+pub fn discover(
+    base: &Path,
+    game: &Path,
+    profiles: &[Profile],
+    local: Option<&Path>,
+    home: Option<&Path>,
+) -> Vec<Found> {
+    let mut roots = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut used = profiles
+        .iter()
+        .map(|p| identity(&tree(&p.data)))
+        .collect::<std::collections::HashSet<_>>();
+    let mut found = Vec::new();
+    if let Some(app) = local {
+        for n in ["larp", "LarpCity", "vodka", "Fox Launcher"] {
+            roots.push(app.join(n));
+        }
+    }
+    let mut parents = vec![base.to_owned()];
+    if let Some(d) = base.parent() {
+        parents.push(d.to_owned());
+    }
+    if game.is_absolute() {
+        parents.push(game.to_owned());
+        if let Some(d) = game.parent() {
+            parents.push(d.to_owned());
+        }
+    }
+    if let Some(dir) = home {
+        for n in ["Desktop", "Downloads", "Documents"] {
+            parents.push(dir.join(n));
+        }
+    }
+    for parent in parents {
+        if parent.parent().is_some()
+            && Some(parent.as_path()) != home
+            && Some(parent.as_path()) != local
+        {
+            roots.push(parent.clone())
+        }
+        for n in [
+            "Fox Launcher",
+            "Fox Launcher R",
+            "Launcher",
+            "LARP",
+            "LarpCity",
+            "VODKA",
+            "Fox-Launcher-1080p-RTX4070",
+            "Fox-Launcher-R-v1.0.0-windows-x64",
+        ] {
+            let d = parent.join(n);
+            roots.push(d.join("Fox Launcher"));
+            roots.push(d);
+        }
+    }
+    for root in roots {
+        if !root.is_absolute() || !plain_dir(&root) || !seen.insert(identity(&root)) {
             continue;
         }
-        let mut p = folder.to_path_buf();
-        if parts.iter().all(|part| {
-            p.push(part);
-            plain_dir(&p)
-        }) && !slots::list(&p).is_empty()
+        let mut locations = vec![root.clone(), root.join("Runtime")];
+        if root.join(CONFIG).is_file()
+            || root.join("Fox Launcher.exe").is_file()
+            || root.join("Fox Launcher R.exe").is_file()
         {
-            return Ok(p);
+            locations.extend(
+                direct(&root.join("Profiles"))
+                    .filter(|p| {
+                        !p.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .starts_with('.')
+                    })
+                    .take(64),
+            );
+        }
+        for dir in locations {
+            if !plain_dir(&dir) {
+                continue;
+            }
+            let mut candidates = vec![tree(&dir.join("data")), tree(&dir)];
+            if let Some(old) = configured_tree(&dir) {
+                candidates.push(old);
+            }
+            for path in candidates {
+                if !path.is_dir()
+                    || !path.ancestors().all(plain_dir)
+                    || !used.insert(identity(&path))
+                {
+                    continue;
+                }
+                let list = slots::list(&path);
+                let Some(slot) = list.first() else { continue };
+                let label = dir.file_name().unwrap_or_default().to_string_lossy();
+                let title: String = slot.title.chars().take(30).collect();
+                let description = format!("{}  ·  {}  ·  {}", title, slot.when(), label);
+                found.push(Found {
+                    path,
+                    description,
+                    latest: slot.seconds,
+                });
+            }
+        }
+    }
+    found.sort_by_key(|s| std::cmp::Reverse(s.latest));
+    found
+}
+
+pub fn source(folder: &Path) -> Result<PathBuf> {
+    ensure!(
+        plain_dir(folder),
+        "Choose an ordinary folder without links."
+    );
+    // Allow choosing a slot, its account, title or version directory. The
+    // import scope is always the full saves tree, shown before confirmation.
+    for p in folder.ancestors().take(6) {
+        if p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("saves") || n.starts_with("saves-backup-"))
+            && p.ancestors().all(plain_dir)
+            && !slots::list(p).is_empty()
+        {
+            return Ok(p.to_owned());
+        }
+    }
+    if let Some(path) = configured_tree(folder).or_else(|| conventional(folder)) {
+        return Ok(path);
+    }
+    for sub in ["Fox Launcher", "Runtime"] {
+        let p = folder.join(sub);
+        if plain_dir(&p)
+            && let Some(path) = configured_tree(&p).or_else(|| conventional(&p))
+        {
+            return Ok(path);
         }
     }
     anyhow::bail!(
-        "No complete story saves found. Choose the installation, data, 7952987A or saves folder, or a Fox backup."
+        "No complete story saves found here. Select the old folder containing Fox Launcher.exe or its data folder. An empty saves folder contains no progress."
     )
 }
 pub fn seed(active: &Config, home: &Path, stage: &Path) -> Result<()> {
@@ -510,6 +667,71 @@ mod tests {
         save_import::import_tree(undo, &p.data)?;
         assert_eq!(fs::read(&active)?, b"later");
         assert_eq!(p.backups().len(), 3);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod discovery_tests {
+    use super::*;
+
+    #[test]
+    fn guided_import_discovery_and_deep_manual_paths() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let local = tmp.path().join("Local");
+        let old = tmp.path().join("Fox Launcher");
+        let main = tmp.path().join("Current");
+        let game = tmp.path().join("Bundle/Game");
+        let external = tmp.path().join("alternate");
+        let original = tree(&external).join("user/title/SARC0000");
+        fs::create_dir_all(&original)?;
+        fs::write(original.join("save"), b"sample")?;
+        fs::create_dir_all(&old)?;
+        fs::write(
+            old.join(CONFIG),
+            serde_json::to_vec(&json!({"paths":{"dataDir":external}}))?,
+        )?;
+        let local_slot = tree(&local.join("larp/data")).join("user/title/SARC0001");
+        fs::create_dir_all(&local_slot)?;
+        fs::write(local_slot.join("save"), b"sample")?;
+        fs::create_dir_all(&main)?;
+        fs::create_dir_all(&game)?;
+        ensure!(
+            source(&original)? == tree(&external) && source(&old)? == tree(&external),
+            "Expected full save root"
+        );
+        let list = discover(&main, &game, &[], Some(&local), None);
+        ensure!(
+            list.len() == 2 && list.iter().any(|x| x.path == tree(&external)),
+            "Missing old Fox config or local progress"
+        );
+        ensure!(
+            fs::read(original.join("save"))? == b"sample" && !main.join("data").exists(),
+            "Discovery made changes"
+        );
+        Ok(())
+    }
+    #[test]
+    fn name_validation_differentiates_empty_long_and_hidden_formatting() -> Result<()> {
+        assert_eq!(check_name(&[], "", "\u{feff}Robin\u{200b}")?, "Robin");
+        assert!(
+            check_name(&[], "", " ")
+                .unwrap_err()
+                .to_string()
+                .contains("Enter")
+        );
+        assert!(
+            check_name(&[], "", "a\nb")
+                .unwrap_err()
+                .to_string()
+                .contains("hidden")
+        );
+        assert!(
+            check_name(&[], "", &"a".repeat(37))
+                .unwrap_err()
+                .to_string()
+                .contains("36")
+        );
         Ok(())
     }
 }

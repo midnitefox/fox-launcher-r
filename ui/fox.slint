@@ -88,7 +88,9 @@ export component Fox inherits Window {
     in-out property <string> dialog;
     in property <string> help;
     in property <[string]> choices;
-    in-out property <string> entry;
+    in property <string> entry;
+    in-out property <string> entry-error;
+    in property <string> submit-label;
     in property <bool> editing;
     in property <bool> cancel-only;
     in property <string> selected;
@@ -268,7 +270,7 @@ export component Fox inherits Window {
             if (root.history-view ? root.backup-rows.length : root.slot-rows.length) == 0 : Rectangle {
                 x: 9px; y: 119px; width: parent.width - 18px; height: 99px;
                 Label { y: 0; height: 25px; font-size: 15px; font-weight: 600; text: root.history-view ? "No backups here yet" : "No story saves found"; }
-                Label { y: 28px; height: 46px; vertical-alignment: top; wrap: word-wrap; color: #bfbfc9; text: root.history-view ? "Use Back up to keep a copy here, or restore from an existing folder." : "New saves appear here after you play. To bring progress into this profile, choose Backups and restore from a folder."; }
+                Label { x: 0; y: 28px; width: parent.width; height: 58px; vertical-alignment: top; wrap: word-wrap; color: #bfbfc9; text: root.history-view ? "Use Back up to keep a copy here, or restore from an existing folder." : "Use Import saves to bring in a playthrough from another folder, or start playing to create your first save."; }
             }
         }
     }
@@ -363,8 +365,8 @@ export component Fox inherits Window {
         if !root.launchable && !root.busy : Label { x: 0; width: parent.width - 210px; wrap: word-wrap; text: !root.configured ? "Select the game folder and executable to play." : root.setup-notice; }
         if !root.launchable && !root.busy : Action {
             width: 180px; height: 36px; x: parent.width - self.width; solid: true;
-            text: !root.configured ? "Set up game" : root.needs-runtime && root.page != 4 ? "Open runtimes" : "Check again";
-            hit => {root.action(root.configured ? "setup-recheck" : "setup-open","");}
+            text: !root.configured ? "Set up game" : root.needs-runtime ? "Get Direct3D" : "Check again";
+            hit => {root.action(root.configured ? (root.needs-runtime ? "get-agility" : "setup-recheck") : "setup-open","");}
         }
         if root.launchable || root.busy : Label { x: 0; text: root.status; width: parent.width - 308px; wrap: word-wrap; }
         if root.launchable || root.busy : Action { x: parent.width - 286px; width: 171px; height: 37px; text: root.preparing ? "Cancel preparation" : "Prepare Shaders"; icon: @image-url("../art/box.svg"); locked: root.busy && !root.preparing; hit => {root.action("prepare","");} }
@@ -403,29 +405,37 @@ export component Fox inherits Window {
         Label { x: 0; width: parent.width; horizontal-alignment: center; y: 384px; height: 40px; wrap: word-wrap; text: root.setup-notice; color: #f0cc81; }
         Action { y: parent.height - 50px; width: 107px; x: 0; height: 38px; bare: true; text: root.setup-edit ? "Cancel" : "Set up later"; hit => {root.action("setup-later","");} }
         Action { y: parent.height - 50px; width: 171px; x: parent.width - self.width; height: 38px; solid: true; locked: !root.setup-complete;
-            text: root.needs-runtime ? "Save & view runtimes" : root.setup-edit ? "Save changes" : "Save and continue";
+            text: root.needs-runtime ? "Save & get Direct3D" : root.setup-edit ? "Save changes" : "Save and continue";
             hit => {root.action("setup-save","");} }
     }
     if root.dialog != "" : Rectangle {
         background: #000000a8;
         TouchArea {clicked => {root.dialog = "";}}
         Card {
-            width: 550px; height: min(root.height - 66px, (root.help == "" ? 104px : 166px) + (root.editing ? 68px : min(10,root.choices.length)*37px));
+            width: 550px; height: min(root.height - 66px, (root.help == "" ? 104px : 166px) + (root.editing ? 88px : min(10,root.choices.length)*37px));
             background: #1c1c20; border-color: #414147;
             TouchArea {}
             Label { x: 19px; width: parent.width - 72px; height: 31px; y: 13px; text: root.dialog; font-size: 17px; font-weight: 650; }
             Action { x: parent.width - 49px; y: 12px; width: 34px; icon: @image-url("../art/close.svg"); bare: true; hint: "Close"; hit => {root.dialog = "";} }
             if root.help != "" : Label { x: 20px; y: 46px; width: parent.width - 40px; height: 62px; wrap: word-wrap; text: root.help; color: #d5d5db; }
-            if root.editing : LineEdit { x: 20px; width: parent.width - 40px; height: 36px; y: parent.height - 109px; text <=> root.entry; accepted(v) => {root.action("enter",v);} }
+            if root.editing : Rectangle {
+                x: 20px; y: parent.height - 132px; width: parent.width - 40px; height: 118px;
+                editor := LineEdit {
+                    x: 0; y: 0; width: parent.width; height: 36px; text: root.entry;
+                    edited(v) => { root.entry-error = ""; }
+                    accepted(v) => { root.action("enter",editor.text); }
+                }
+                init => { editor.focus(); editor.select-all(); }
+                Label { x: 0; y: 36px; width: parent.width; height: 36px; text: root.entry-error; color: #ffaf9b; wrap: word-wrap; }
+                Action { x: parent.width - 86px; y: 85px; width: 86px; text: root.submit-label; solid: true; hit => {root.action("enter",editor.text);} }
+                Action { x: parent.width - 180px; y: 85px; width: 86px; text: "Cancel"; bare: true; hit => {root.dialog = "";} }
+            }
             if !root.editing : ListView { x: 14px; width: parent.width - 28px; y: root.help == "" ? 47px : 109px; height: parent.height - self.y - 54px;
                 for title[i] in root.choices : Rectangle { height: 37px;
                     Action { x: 4px; width: parent.width - 18px; text: title; active: root.selected == title; bare: true; hit => {root.action("choose",i);} }
                 }
             }
-            HorizontalLayout { alignment: end; spacing: 8px; width: parent.width - 18px; y: parent.height - 47px; height: 32px;
-                Action { width: 86px; text: root.cancel-only ? "Close" : "Cancel"; bare: true; hit => {root.dialog = "";} }
-                if root.editing : Action { width: 86px; text: "Save"; solid: true; hit => {root.action("enter", root.entry);} }
-            }
+            if !root.editing : Action { x: parent.width - 104px; y: parent.height - 47px; width: 86px; text: root.cancel-only ? "Close" : "Cancel"; bare: true; hit => {root.dialog = "";} }
         }
     }
     if root.review-title != "" : Rectangle {

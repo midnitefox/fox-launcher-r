@@ -6,7 +6,9 @@ use events::{Channel, Event};
 use model::{Row, clean, display};
 use process::Kind;
 use serde_json::{Value, json};
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+#[cfg(test)]
+use slint::Model;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::{
     cell::RefCell,
     collections::VecDeque,
@@ -103,7 +105,11 @@ fn idle(cfg: &Config) -> Result<()> {
             (selected.is_empty() || exe != selected)
                 && !matches!(
                     exe.as_str(),
-                    "vodka.exe" | "larp.exe" | "game_scarlett_master.exe" | "vodka-launcher.exe"
+                    "fox-runtime.exe"
+                        | "vodka.exe"
+                        | "larp.exe"
+                        | "game_scarlett_master.exe"
+                        | "vodka-launcher.exe"
                 ),
             "Close the current game first."
         )
@@ -505,6 +511,8 @@ impl State {
         }
     }
     fn modal(&mut self, ui: &Fox, row: Row) {
+        ui.set_entry_error("".into());
+        ui.set_submit_label("Save".into());
         self.prompt = row.id;
         self.options = row.opts;
         ui.set_help(row.note.into());
@@ -632,6 +640,9 @@ impl State {
             }
             return Ok(());
         }
+        if k == "get-agility" && !ui.get_busy() {
+            return self.get_agility(ui, false);
+        }
         if k == "setup-recheck" {
             self.reload(ui)?;
             if ui.get_needs_runtime() {
@@ -656,6 +667,16 @@ impl State {
             !ui.get_busy() && !self.run.busy() && !self.worker,
             "Wait for the current session to finish."
         );
+        if k == "enter"
+            && matches!(
+                self.prompt.as_str(),
+                "save-new" | "save-rename" | "save-import"
+            )
+            && let Err(e) = self.validate_profile_input(&self.prompt, arg)
+        {
+            ui.set_entry_error(e.to_string().into());
+            return Ok(());
+        }
         let picked = k == "choose" || k == "enter";
         let selection;
         let (k, arg) = if picked {
@@ -1039,6 +1060,25 @@ impl State {
         let mut log_changed = false;
         for event in rx.try_iter().take(2048) {
             match event {
+                Event::Agility(initial, result) => {
+                    self.worker = false;
+                    ui.set_busy(false);
+                    ui.set_progress(0.);
+                    self.setup_status(ui);
+                    self.refresh_libs(ui);
+                    match result {
+                        Ok(()) => {
+                            ui.set_status("Direct3D 12 verified.".into());
+                            if initial && let Err(e) = self.offer_saves(ui, true) {
+                                self.alert(ui, e);
+                            }
+                        }
+                        Err(e) => {
+                            self.nav(ui, 4, 0);
+                            self.alert(ui,e.context("Direct3D setup did not finish. Check your connection and choose Get Direct3D, or import the files under Runtimes."));
+                        }
+                    }
+                }
                 Event::ProgressFiles(result) => self.files_done(ui, result),
                 Event::ModRead(result) => {
                     self.worker = false;

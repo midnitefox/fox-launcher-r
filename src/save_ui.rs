@@ -9,6 +9,8 @@ pub struct Manager {
     pub(super) focus: String,
     history: Vec<Backup>,
     pending: Option<Transfer>,
+    found: Vec<profiles::Found>,
+    source: Option<PathBuf>,
     checked: Option<Instant>,
 }
 
@@ -216,6 +218,9 @@ impl State {
         self.worker = false;
         ui.set_busy(false);
         let outcome = result.and_then(|(id, msg)| {
+            if ui.get_page() != 6 && !self.manager.list.iter().any(|p| p.id == id) {
+                self.nav(ui, 6, 0);
+            }
             self.manager.focus = id;
             ui.set_history_view(false);
             self.refresh_saves(ui, true)?;
@@ -290,7 +295,103 @@ impl State {
         Ok(())
     }
 
+    pub(super) fn offer_saves(&mut self, ui: &Fox, initial: bool) -> Result<()> {
+        if initial && self.manager.list.iter().any(|p| !p.slots.is_empty()) {
+            return Ok(());
+        }
+        let loc = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        let user = std::env::var_os("USERPROFILE").map(PathBuf::from);
+        self.manager.found = profiles::discover(
+            &self.base,
+            &self.cfg.paths.game_dir,
+            &self.manager.list,
+            if self.testing { None } else { loc.as_deref() },
+            if self.testing { None } else { user.as_deref() },
+        );
+        if self.manager.found.is_empty() {
+            if !initial {
+                self.browse_import(ui)?;
+            }
+            return Ok(());
+        }
+        let mut opts: Vec<_> = self
+            .manager
+            .found
+            .iter()
+            .enumerate()
+            .map(|(i, x)| (i.to_string(), x.description.clone()))
+            .collect();
+        opts.push(("browse".into(), "Choose another folder…".into()));
+        self.modal(ui,Row::pick("save-source","Existing saves found","Choose a set of saves to review. Fox will import a separate copy only after you confirm. Cancel to skip.","",opts));
+        Ok(())
+    }
+    fn browse_import(&mut self, ui: &Fox) -> Result<()> {
+        ensure!(!self.testing, "No folder picker during tests.");
+        if let Some(dir) = rfd::FileDialog::new()
+            .set_title("Choose the old Fox Launcher folder, data, saves or a backup")
+            .pick_folder()
+        {
+            self.name_import(ui, profiles::source(&dir)?)?;
+        }
+        Ok(())
+    }
+    pub(super) fn name_import(&mut self, ui: &Fox, source: PathBuf) -> Result<()> {
+        let slots = slots::list(&source);
+        let latest = slots.first().context("No complete story saves found.")?;
+        let description = format!(
+            "{}  ·  {}  ·  {}\nChoose a name for this copy. You can review all slots before importing.",
+            count(slots.len()),
+            latest.title,
+            latest.when()
+        );
+        let mut name = "Imported".to_string();
+        for i in 2.. {
+            if profiles::check_name(&self.manager.list, "", &name).is_ok() {
+                break;
+            }
+            name = format!("Imported {i}");
+        }
+        self.manager.source = Some(source);
+        self.modal(
+            ui,
+            Row::new(
+                "save-import",
+                "Name the imported profile",
+                &description,
+                &name,
+                "edit",
+            ),
+        );
+        ui.set_submit_label("Review".into());
+        Ok(())
+    }
+    pub(super) fn validate_profile_input(&self, action: &str, text: &str) -> Result<()> {
+        let except = if action == "save-rename" {
+            self.manager.focus.as_str()
+        } else {
+            ""
+        };
+        profiles::check_name(&self.manager.list, except, text).map(|_| ())
+    }
+
     pub(super) fn save_action(&mut self, ui: &Fox, k: &str, arg: &str, picked: bool) -> Result<()> {
+        if !picked && matches!(k, "save-new" | "save-rename" | "save-import") {
+            ui.set_status("".into());
+        }
+        if k == "save-import" && !picked {
+            return self.offer_saves(ui, false);
+        }
+        if k == "save-source" && picked {
+            if arg == "browse" {
+                return self.browse_import(ui);
+            }
+            let found = self
+                .manager
+                .found
+                .get(arg.parse::<usize>()?)
+                .context("Refresh the list of saves.")?;
+            return self.name_import(ui, found.path.clone());
+        }
         if k == "collection" {
             self.manager.focus.clear();
             self.nav(ui, 6, 0);
@@ -351,16 +452,11 @@ impl State {
                     Ok((p.id, format!("Verified a backup of {}.", p.name)))
                 });
             }
-            "save-new" | "save-rename" | "save-import" if !picked => {
+            "save-new" | "save-rename" if !picked => {
                 let (title, note, value) = match k {
                     "save-new" => (
                         "New profile",
                         "Start with empty story slots and a copy of your current launcher settings and controls. Mods remain shared.",
-                        "",
-                    ),
-                    "save-import" => (
-                        "Name the imported profile",
-                        "Next, choose a folder from another installation or backup. Fox looks for data, 7952987A or saves. Your original files stay in place.",
                         "",
                     ),
                     _ => (
@@ -379,12 +475,12 @@ impl State {
                     arg,
                 )?;
                 if k == "save-import" {
-                    if let Some(folder) = rfd::FileDialog::new()
-                        .set_title("Choose an installation, data, 7952987A, saves or backup folder")
-                        .pick_folder()
-                    {
-                        self.review_files(ui, p, profiles::source(&folder)?, Some(name.into()))?;
-                    }
+                    let path = self
+                        .manager
+                        .source
+                        .take()
+                        .context("Choose the save folder again.")?;
+                    self.review_files(ui, p, path, Some(name.to_owned()))?;
                 } else {
                     idle(&self.cfg)?;
                     if k == "save-new" {

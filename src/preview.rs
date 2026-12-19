@@ -108,5 +108,95 @@ fn first_run_and_profile_preview() -> Result<()> {
         state.home == root && !ui.get_profile_active() && ui.get_slot_rows().row_count() == 1,
         "Viewing a different profile must leave the active one selected"
     );
+
+    let other = root.join("Fox Launcher/data");
+    populate(&other, "SARC0000", "Good morning", 1797436020)?;
+    let uploads = profiles::discover(
+        root,
+        Path::new(""),
+        &profiles::inventory(root, &state.cfg),
+        None,
+        None,
+    );
+    ensure!(
+        uploads
+            .iter()
+            .any(|item| item.path == profiles::tree(&other)),
+        "Sibling Fox data was missed"
+    );
+    ensure!(
+        uploads
+            .iter()
+            .all(|item| item.path != profiles::tree(&config.paths.data_dir)),
+        "Own saves offered for import"
+    );
+    let app = Rc::new(RefCell::new(state));
+    connect(&ui, app.clone());
+    let press = |text: SharedString| {
+        use slint::platform::WindowEvent;
+        ui.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        ui.window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+        slint::platform::update_timers_and_animations();
+    };
+    ui.invoke_action("save-new".into(), "".into());
+    shot(&ui, out, "new-profile")?;
+    click(&ui, 775., 430.);
+    ensure!(
+        !ui.get_entry_error().is_empty() && !ui.get_dialog().is_empty(),
+        "Blank name must leave editor open"
+    );
+    for ch in "Robin".chars() {
+        press(ch.to_string().into());
+    }
+    shot(&ui, out, "typed")?;
+    click(&ui, 775., 430.);
+    ensure!(
+        ui.get_current_profile() == "Robin" && ui.get_dialog().is_empty(),
+        "Save click lost the entered text: {} {}",
+        ui.get_dialog(),
+        ui.get_entry_error()
+    );
+    ui.invoke_action("save-import".into(), "".into());
+    ensure!(
+        ui.get_dialog() == "Existing saves found",
+        "Missing save suggestions"
+    );
+    shot(&ui, out, "existing")?;
+    let pick = ui
+        .get_choices()
+        .iter()
+        .position(|s| s.contains("Good morning"))
+        .context("No previous playthrough")?;
+    ui.invoke_action("choose".into(), pick.to_string().into());
+    shot(&ui, out, "name-import")?;
+    for ch in "River".chars() {
+        press(ch.to_string().into());
+    }
+    press(slint::platform::Key::Return.into());
+    ensure!(
+        ui.get_review_title() == "Import into River?",
+        "Import lost the editor text: {} {}",
+        ui.get_review_title(),
+        ui.get_entry_error()
+    );
+    ui.invoke_action("dismiss-review".into(), "".into());
+    ensure!(
+        profiles::inventory(root, &config).len() == 4,
+        "Cancellation must not import"
+    );
     Ok(())
+}
+fn click(ui: &Fox, x: f32, y: f32) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let position = slint::LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    ui.window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    ui.window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    ui.window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    slint::platform::update_timers_and_animations();
 }

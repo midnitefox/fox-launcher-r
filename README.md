@@ -4,9 +4,9 @@ A native Windows launcher for managing graphics, save profiles and local mods. K
 
 **[Download for Windows x64](https://github.com/midnitefox/fox-launcher-r/releases/latest)** · [Setup guide](docs/GUIDE.md) · [Release notes](CHANGELOG.md) · [Report a bug](https://github.com/midnitefox/fox-launcher-r/issues/new/choose)
 
-> **Before you download**
+> **Windows x64 · Version 1.1.0**
 >
-> Fox requires your own game files and a compatible PC runtime with its matching shaders. The ZIP contains the launcher and documentation. You can browse settings and manage existing saves before completing setup.
+> The portable ZIP includes Fox Runtime, matching shaders, SDL3 and VISE Menu. Supply your own game folder and `game_scarlett_master.exe`. First setup needs internet access to get Direct3D 12 Agility from Microsoft.
 
 ![The Saves tab showing the active profile, mission names and save times](docs/saves.png)
 
@@ -28,12 +28,18 @@ Available graphics and input options depend on your hardware and runtime. Fox se
 
 ## First launch
 
-1. Download the **Windows x64 ZIP** from [Releases](https://github.com/midnitefox/fox-launcher-r/releases/latest). Extract it into a writable folder.
-2. Put the compatible runtime in `Runtime` beside `Fox Launcher R.exe`. Keep its matching `shader-replace` folder and supporting files together.
-3. Open **Fox Launcher R**. Choose the folder usually named `Game`. Fox looks for `game_scarlett_master.exe` inside it. You can also pick the executable first.
-4. Confirm the two paths, then save. Check **PC Setup** and **Runtimes** if Fox reports a missing component.
+1. Download the **Windows x64 ZIP** from [Releases](https://github.com/midnitefox/fox-launcher-r/releases/latest) and extract the entire ZIP into a new writable folder.
+2. Open `Fox Launcher R.exe`. Choose the folder usually named `Game`. Fox looks for `game_scarlett_master.exe` inside it. You can also pick the executable first.
+3. Confirm the paths and select **Save & get Direct3D**. Fox downloads and verifies the required Microsoft files if needed.
+4. If Fox finds existing saves, review the missions and times. Import a separate copy, then select **Use profile**. You can skip this step and import later under **Saves**.
 
-Already have progress elsewhere? Go to **Saves → Import saves** and choose the other installation’s save folder. Fox creates a separate profile and leaves the source files in place.
+### VISE Menu
+
+The menu is enabled by default for offline story mode on supported build `1.0.2.1`. Once you can control your character, press **Insert** or hold **RB / R1** and tap **D-pad Left**. Open **Mods → VISE & plugins** to see the controls or disable the menu before launch. No gameplay cheats are preselected by Fox.
+
+### Already using Fox?
+
+Keep your previous installation intact. [Follow the upgrade guide](docs/GUIDE.md#updating) to bring your saves across without overwriting existing mods or controller files.
 
 [Folder layout and troubleshooting](docs/GUIDE.md#installation) · [Profiles and backups](docs/GUIDE.md#profiles-and-backups) · [Installing mods](docs/GUIDE.md#installing-mods) · [Building from source](CONTRIBUTING.md#build-and-test)
 

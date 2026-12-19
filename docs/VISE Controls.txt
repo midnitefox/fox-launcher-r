@@ -1,0 +1,4 @@
+1. Press Insert or hold RB / R1 and tap D-pad Left to toggle.
+2. Navigate with arrows, Numpad 8 / 2 / 4 / 6 or the D-pad.
+3. Select with Enter, Numpad 5, A or Cross.
+4. Go back with Backspace, Numpad 0, B or Circle.

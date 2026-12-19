@@ -1,5 +1,6 @@
 use std::sync::mpsc::Sender;
 pub enum Event {
+    Agility(bool, anyhow::Result<()>),
     ProgressFiles(anyhow::Result<(String, String)>),
     ModRead(anyhow::Result<crate::mods::install::Package>),
     ModSaved(anyhow::Result<crate::mods::install::Receipt>),

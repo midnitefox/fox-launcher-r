@@ -1,4 +1,4 @@
-Fox Launcher R 1.0.0  |  Windows x64 dependency notices
+Fox Launcher R 1.1.0  |  Windows x64 dependency notices
 
 The index includes both runtime and build dependencies from Cargo.lock.
 Each number refers to a text below. Identical texts are printed once.

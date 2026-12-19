@@ -191,17 +191,17 @@ impl State {
                         })
                     })
                 });
-        let core = runtime && root.is_some_and(|r| r.join("D3D12/D3D12Core.dll").is_file());
+        let core = runtime && root.is_some_and(runtimes::agility_ready);
         let paths = self.paths_ok();
         let saved = self.home.join("launcher-config.json").is_file();
         let message = if !runtime {
-            "Place your compatible runtime in the Runtime folder beside Fox Launcher R."
+            "Extract the full Fox Launcher R ZIP. Keep Runtime beside the launcher."
         } else if !shaders && !p.shader_replace.as_os_str().is_empty() {
             "Check the shader override in Settings → Game & Paths."
         } else if !shaders {
-            "The shader-replace folder is missing or empty. Use the shader files that came with your runtime."
+            "Missing shader files. Extract the full Runtime folder from the Fox Launcher R ZIP."
         } else if !core {
-            "Direct3D 12 is missing. Open Runtimes to install the Agility SDK."
+            "Setup will download Direct3D 12 Agility from Microsoft and verify its files. Internet required."
         } else {
             ""
         };
@@ -209,6 +209,30 @@ impl State {
         ui.set_needs_runtime(runtime && shaders && !core);
         ui.set_configured(paths && saved);
         ui.set_launchable(paths && saved && message.is_empty());
+    }
+    pub(super) fn get_agility(&mut self, ui: &Fox, initial: bool) -> Result<()> {
+        ensure!(
+            !self.testing && !self.worker && !self.run.busy(),
+            "Finish the current operation first."
+        );
+        let root = dir(&self.cfg)?;
+        let tx = self.tx.clone();
+        let cfg = self.cfg.clone();
+        self.worker = true;
+        ui.set_busy(true);
+        ui.set_status("Getting Direct3D 12 Agility from Microsoft…".into());
+        thread::spawn(move || {
+            let result = idle(&cfg).and_then(|_| {
+                runtimes::install(&tx, &root, Some("agility"))?;
+                ensure!(
+                    runtimes::agility_ready(&root),
+                    "Direct3D 12 verification failed."
+                );
+                Ok(())
+            });
+            let _ = tx.0.send(Event::Agility(initial, result));
+        });
+        Ok(())
     }
     pub(super) fn begin_setup(&mut self, ui: &Fox) {
         self.setup_status(ui);
@@ -273,6 +297,7 @@ impl State {
                 draft.show(ui);
             }
             "setup-save" => {
+                let initial = !draft.returning;
                 let cfg = draft.commit(&self.cfg, &self.base)?;
                 let stored = read_cfg(&self.home)?;
                 ensure!(
@@ -287,7 +312,10 @@ impl State {
                 if !self.testing {
                     self.refresh_libs(ui)
                 }
-                self.nav(ui, if ui.get_needs_runtime() { 4 } else { 0 }, 0);
+                self.nav(ui, 0, 0);
+                if ui.get_needs_runtime() && !self.testing {
+                    return self.get_agility(ui, initial);
+                }
                 ui.set_status(
                     if ui.get_launchable() {
                         "Game paths saved. You can prepare shaders before your first launch."
@@ -296,6 +324,9 @@ impl State {
                     }
                     .into(),
                 );
+                if initial {
+                    self.offer_saves(ui, true)?;
+                }
             }
             _ => anyhow::bail!("Unknown setup action"),
         }
